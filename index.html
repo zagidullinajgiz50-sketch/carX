@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AutoWiki — Умный поиск авто</title>
+    <style>
+        :root {
+            --bg: #0f1115;
+            --card: #181b21;
+            --accent: #3b82f6;
+            --accent-hover: #2563eb;
+            --text: #f3f4f6;
+            --text-muted: #9ca3af;
+            --border: #2a2f3a;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+        body { background-color: var(--bg); color: var(--text); min-height: 100vh; display: flex; flex-direction: column; align-items: center; padding: 40px 20px; }
+        header { text-align: center; margin-bottom: 28px; }
+        header h1 { font-size: 2.2rem; margin-bottom: 6px; }
+        header h1 span { color: var(--accent); }
+        header p { color: var(--text-muted); font-size: 0.95rem; }
+        .search-wrapper { position: relative; width: 100%; max-width: 620px; margin-bottom: 20px; }
+        .search-box { display: flex; gap: 10px; }
+        input { flex: 1; padding: 14px 18px; border-radius: 12px; border: 1px solid var(--border); background: var(--card); color: var(--text); font-size: 1rem; outline: none; }
+        input:focus { border-color: var(--accent); }
+        button { padding: 14px 24px; border-radius: 12px; border: none; background: var(--accent); color: white; font-weight: 600; font-size: 1rem; cursor: pointer; }
+        button:hover { background: var(--accent-hover); }
+        .suggestions { position: absolute; top: 100%; left: 0; right: 0; background: var(--card); border: 1px solid var(--border); border-radius: 12px; margin-top: 6px; overflow: hidden; z-index: 100; display: none; box-shadow: 0 10px 25px rgba(0,0,0,0.5); }
+        .suggestion-item { padding: 12px 18px; cursor: pointer; border-bottom: 1px solid var(--border); }
+        .suggestion-item:last-child { border-bottom: none; }
+        .suggestion-item:hover { background: #22262f; }
+        .suggestion-title { font-weight: 600; font-size: 0.95rem; }
+        .suggestion-desc { font-size: 0.8rem; color: var(--text-muted); margin-top: 2px; }
+        .quick-tags { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-bottom: 24px; max-width: 620px; }
+        .tag { background: var(--card); border: 1px solid var(--border); color: var(--text-muted); padding: 6px 12px; border-radius: 20px; font-size: 0.85rem; cursor: pointer; }
+        .tag:hover { border-color: var(--accent); color: var(--text); }
+        .correction-note { color: #60a5fa; font-size: 0.9rem; margin-bottom: 16px; display: none; }
+        .result-card { width: 100%; max-width: 800px; background: var(--card); border: 1px solid var(--border); border-radius: 16px; overflow: hidden; display: none; }
+        .car-image-container { width: 100%; max-height: 450px; background: #0a0c0f; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+        .car-image-container img { width: 100%; height: 100%; object-fit: cover; }
+        .no-image { padding: 60px 20px; color: var(--text-muted); }
+        .car-info { padding: 28px; }
+        .car-title { font-size: 1.8rem; margin-bottom: 14px; }
+        .car-description { color: #d1d5db; line-height: 1.65; font-size: 1rem; margin-bottom: 24px; white-space: pre-line; }
+        .wiki-link { display: inline-block; padding: 10px 18px; background: #252a34; color: var(--text); text-decoration: none; border-radius: 8px; font-size: 0.9rem; }
+        .loader { display: none; color: var(--text-muted); margin-top: 20px; }
+    </style>
+</head>
+<body>
+
+    <header>
+        <h1>Auto<span>Wiki</span></h1>
+        <p>Пиши как угодно — с опечатками, сленгом или по-русски</p>
+    </header>
+
+    <div class="search-wrapper">
+        <div class="search-box">
+            <input type="text" id="carInput" placeholder="Например: гелик, нисан гтр, ламборгини, бмв м5..." autocomplete="off">
+            <button id="searchBtn">Найти</button>
+        </div>
+        <div class="suggestions" id="suggestionsBox"></div>
+    </div>
+
+    <div class="quick-tags">
+        <span class="tag" onclick="quickSearch('гелик')">гелик</span>
+        <span class="tag" onclick="quickSearch('нисан скайлан')">нисан скайлан</span>
+        <span class="tag" onclick="quickSearch('ламборгини авентадор')">ламборгини</span>
+        <span class="tag" onclick="quickSearch('крузак 200')">крузак 200</span>
+        <span class="tag" onclick="quickSearch('девятка')">девятка</span>
+    </div>
+
+    <div class="loader" id="loader">Распознаём модель и ищем фото...</div>
+    <div class="correction-note" id="correctionNote"></div>
+
+    <div class="result-card" id="resultCard">
+        <div class="car-image-container" id="imageContainer"></div>
+        <div class="car-info">
+            <h2 class="car-title" id="carTitle"></h2>
+            <p class="car-description" id="carDescription"></p>
+            <a href="#" target="_blank" class="wiki-link" id="wikiLink">Открыть в Википедии →</a>
+        </div>
+    </div>
+
+    <script>
+        const RU_API = 'https://' + 'ru.wikipedia.org/w/api.php';
+        const EN_API = 'https://' + 'en.wikipedia.org/w/api.php';
+
+        const input = document.getElementById('carInput');
+        const searchBtn = document.getElementById('searchBtn');
+        const suggestionsBox = document.getElementById('suggestionsBox');
+        const resultCard = document.getElementById('resultCard');
+        const loader = document.getElementById('loader');
+        const correctionNote = document.getElementById('correctionNote');
+
+        const slangDictionary = {
+            'гелик': 'Mercedes-Benz G-класс',
+            'гелендваген': 'Mercedes-Benz G-класс',
+            'кабан': 'Mercedes-Benz W140',
+            'банан': 'Mercedes-Benz CLS-класс',
+            'лупатый': 'Mercedes-Benz W210',
+            'крузак': 'Toyota Land Cruiser',
+            'крузак 200': 'Toyota Land Cruiser 200',
+            'прадик': 'Toyota Land Cruiser Prado',
+            'камри': 'Toyota Camry',
+            'супра': 'Toyota Supra',
+            'марк 2': 'Toyota Mark II',
+            'чайзер': 'Toyota Chaser',
+            'девятка': 'ВАЗ-2109',
+            'восьмерка': 'ВАЗ-2108',
+            'семерка': 'ВАЗ-2107',
+            'шестерка': 'ВАЗ-2106',
+            'копейка': 'ВАЗ-2101',
+            'десятка': 'ВАЗ-2110',
+            'приора': 'Lada Priora',
+            'гранта': 'Lada Granta',
+            'веста': 'Lada Vesta',
+            'нива': 'ВАЗ-2121',
+            'буханка': 'УАЗ-452',
+            'бобик': 'УАЗ-469',
+            'запорожец': 'ЗАЗ-968',
+            'москвич': 'Москвич-412',
+            'скайлайн': 'Nissan Skyline',
+            'гтр': 'Nissan GT-R',
+            'сильвия': 'Nissan Silvia',
+            'бумер': 'BMW 7',
+            'эмка': 'BMW M3',
+            'ауди': 'Audi',
+            'ламба': 'Lamborghini',
+            'ферари': 'Ferrari',
+            'порш': 'Porsche 911',
+            'мустанг': 'Ford Mustang',
+            'камаро': 'Chevrolet Camaro',
+            'корвет': 'Chevrolet Corvette',
+            'тесла': 'Tesla Model S'
+        };
+
+        let debounceTimer;
+
+        function normalizeQuery(raw) {
+            const lower = raw.toLowerCase().trim();
+            if (slangDictionary[lower]) return slangDictionary[lower];
+            for (const [key, val] of Object.entries(slangDictionary)) {
+                if (lower === key || lower.startsWith(key + ' ')) {
+                    return raw.replace(new RegExp(key, 'i'), val);
+                }
+            }
+            return raw;
+        }
+
+        input.addEventListener('input', () => {
+            clearTimeout(debounceTimer);
+            const query = input.value.trim();
+            if (query.length < 2) {
+                suggestionsBox.style.display = 'none';
+                return;
+            }
+            debounceTimer = setTimeout(() => fetchSuggestions(query), 300);
+        });
+
+        input.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                suggestionsBox.style.display = 'none';
+                searchCar(input.value.trim());
+            }
+        });
+
+        searchBtn.addEventListener('click', () => {
+            suggestionsBox.style.display = 'none';
+            searchCar(input.value.trim());
+        });
+
+        document.addEventListener('click', (e) => {
+            if (!e.target.closest('.search-wrapper')) suggestionsBox.style.display = 'none';
+        });
+
+        function quickSearch(name) {
+            input.value = name;
+            suggestionsBox.style.display = 'none';
+            searchCar(name);
+        }
+
+        async function fetchSuggestions(rawQuery) {
+            const query = normalizeQuery(rawQuery);
+            try {
+                const url = `${RU_API}?action=query&list=search&srsearch=${encodeURIComponent(query)}&srlimit=5&format=json&origin=*`;
+                const res = await fetch(url);
+                const data = await res.json();
+                const results = data.query?.search || [];
+
+                if (!results.length) {
+                    suggestionsBox.style.display = 'none';
+                    return;
+                }
+
+                suggestionsBox.innerHTML = '';
+                results.forEach(item => {
+                    const div = document.createElement('div');
+                    div.className = 'suggestion-item';
+                    const cleanSnippet = item.snippet.replace(/<[^>]*>?/gm, '');
+                    div.innerHTML = `<div class="suggestion-title">${item.title}</div><div class="suggestion-desc">${cleanSnippet}</div>`;
+                    div.onclick = () => {
+                        input.value = item.title;
+                        suggestionsBox.style.display = 'none';
+                        loadCarDetails(item.title);
+                    };
