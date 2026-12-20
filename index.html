@@ -36,6 +36,7 @@
         .tag { background: var(--card); border: 1px solid var(--border); color: var(--text-muted); padding: 6px 12px; border-radius: 20px; font-size: 0.85rem; cursor: pointer; }
         .tag:hover { border-color: var(--accent); color: var(--text); }
         .correction-note { color: #60a5fa; font-size: 0.9rem; margin-bottom: 16px; display: none; }
+        .status-msg { color: #f87171; font-size: 0.95rem; margin-bottom: 16px; display: none; text-align: center; max-width: 600px; }
         .result-card { width: 100%; max-width: 800px; background: var(--card); border: 1px solid var(--border); border-radius: 16px; overflow: hidden; display: none; }
         .car-image-container { width: 100%; max-height: 450px; background: #0a0c0f; display: flex; align-items: center; justify-content: center; overflow: hidden; }
         .car-image-container img { width: 100%; height: 100%; object-fit: cover; }
@@ -55,23 +56,24 @@
     </header>
 
     <div class="search-wrapper">
-        <div class="search-box">
+        <form class="search-box" id="searchForm">
             <input type="text" id="carInput" placeholder="Например: гелик, нисан гтр, ламборгини, бмв м5..." autocomplete="off">
-            <button id="searchBtn">Найти</button>
-        </div>
+            <button type="submit" id="searchBtn">Найти</button>
+        </form>
         <div class="suggestions" id="suggestionsBox"></div>
     </div>
 
     <div class="quick-tags">
-        <span class="tag" onclick="quickSearch('гелик')">гелик</span>
-        <span class="tag" onclick="quickSearch('нисан скайлан')">нисан скайлан</span>
-        <span class="tag" onclick="quickSearch('ламборгини авентадор')">ламборгини</span>
-        <span class="tag" onclick="quickSearch('крузак 200')">крузак 200</span>
-        <span class="tag" onclick="quickSearch('девятка')">девятка</span>
+        <span class="tag" data-query="гелик">гелик</span>
+        <span class="tag" data-query="нисан скайлан">нисан скайлан</span>
+        <span class="tag" data-query="ламборгини авентадор">ламборгини</span>
+        <span class="tag" data-query="крузак 200">крузак 200</span>
+        <span class="tag" data-query="девятка">девятка</span>
     </div>
 
     <div class="loader" id="loader">Распознаём модель и ищем фото...</div>
     <div class="correction-note" id="correctionNote"></div>
+    <div class="status-msg" id="statusMsg"></div>
 
     <div class="result-card" id="resultCard">
         <div class="car-image-container" id="imageContainer"></div>
@@ -83,124 +85,114 @@
     </div>
 
     <script>
-        const RU_API = 'https://' + 'ru.wikipedia.org/w/api.php';
-        const EN_API = 'https://' + 'en.wikipedia.org/w/api.php';
+        document.addEventListener('DOMContentLoaded', function() {
+            const RU_API = ['https://', 'ru.', 'wikipedia.org/w/api.php'].join('');
+            const EN_API = ['https://', 'en.', 'wikipedia.org/w/api.php'].join('');
 
-        const input = document.getElementById('carInput');
-        const searchBtn = document.getElementById('searchBtn');
-        const suggestionsBox = document.getElementById('suggestionsBox');
-        const resultCard = document.getElementById('resultCard');
-        const loader = document.getElementById('loader');
-        const correctionNote = document.getElementById('correctionNote');
+            const searchForm = document.getElementById('searchForm');
+            const input = document.getElementById('carInput');
+            const suggestionsBox = document.getElementById('suggestionsBox');
+            const resultCard = document.getElementById('resultCard');
+            const loader = document.getElementById('loader');
+            const correctionNote = document.getElementById('correctionNote');
+            const statusMsg = document.getElementById('statusMsg');
 
-        const slangDictionary = {
-            'гелик': 'Mercedes-Benz G-класс',
-            'гелендваген': 'Mercedes-Benz G-класс',
-            'кабан': 'Mercedes-Benz W140',
-            'банан': 'Mercedes-Benz CLS-класс',
-            'лупатый': 'Mercedes-Benz W210',
-            'крузак': 'Toyota Land Cruiser',
-            'крузак 200': 'Toyota Land Cruiser 200',
-            'прадик': 'Toyota Land Cruiser Prado',
-            'камри': 'Toyota Camry',
-            'супра': 'Toyota Supra',
-            'марк 2': 'Toyota Mark II',
-            'чайзер': 'Toyota Chaser',
-            'девятка': 'ВАЗ-2109',
-            'восьмерка': 'ВАЗ-2108',
-            'семерка': 'ВАЗ-2107',
-            'шестерка': 'ВАЗ-2106',
-            'копейка': 'ВАЗ-2101',
-            'десятка': 'ВАЗ-2110',
-            'приора': 'Lada Priora',
-            'гранта': 'Lada Granta',
-            'веста': 'Lada Vesta',
-            'нива': 'ВАЗ-2121',
-            'буханка': 'УАЗ-452',
-            'бобик': 'УАЗ-469',
-            'запорожец': 'ЗАЗ-968',
-            'москвич': 'Москвич-412',
-            'скайлайн': 'Nissan Skyline',
-            'гтр': 'Nissan GT-R',
-            'сильвия': 'Nissan Silvia',
-            'бумер': 'BMW 7',
-            'эмка': 'BMW M3',
-            'ауди': 'Audi',
-            'ламба': 'Lamborghini',
-            'ферари': 'Ferrari',
-            'порш': 'Porsche 911',
-            'мустанг': 'Ford Mustang',
-            'камаро': 'Chevrolet Camaro',
-            'корвет': 'Chevrolet Corvette',
-            'тесла': 'Tesla Model S'
-        };
+            const slangDictionary = {
+                'гелик': 'Mercedes-Benz G-класс',
+                'гелендваген': 'Mercedes-Benz G-класс',
+                'кабан': 'Mercedes-Benz W140',
+                'банан': 'Mercedes-Benz CLS-класс',
+                'лупатый': 'Mercedes-Benz W210',
+                'крузак': 'Toyota Land Cruiser',
+                'крузак 200': 'Toyota Land Cruiser 200',
+                'прадик': 'Toyota Land Cruiser Prado',
+                'камри': 'Toyota Camry',
+                'супра': 'Toyota Supra',
+                'марк 2': 'Toyota Mark II',
+                'чайзер': 'Toyota Chaser',
+                'девятка': 'ВАЗ-2109',
+                'восьмерка': 'ВАЗ-2108',
+                'семерка': 'ВАЗ-2107',
+                'шестерка': 'ВАЗ-2106',
+                'копейка': 'ВАЗ-2101',
+                'десятка': 'ВАЗ-2110',
+                'приора': 'Lada Priora',
+                'гранта': 'Lada Granta',
+                'веста': 'Lada Vesta',
+                'нива': 'ВАЗ-2121',
+                'буханка': 'УАЗ-452',
+                'бобик': 'УАЗ-469',
+                'запорожец': 'ЗАЗ-968',
+                'москвич': 'Москвич-412',
+                'скайлайн': 'Nissan Skyline',
+                'гтр': 'Nissan GT-R',
+                'сильвия': 'Nissan Silvia',
+                'бумер': 'BMW 7',
+                'эмка': 'BMW M3',
+                'ауди': 'Audi',
+                'ламба': 'Lamborghini',
+                'ферари': 'Ferrari',
+                'порш': 'Porsche 911',
+                'мустанг': 'Ford Mustang',
+                'камаро': 'Chevrolet Camaro',
+                'корвет': 'Chevrolet Corvette',
+                'тесла': 'Tesla Model S'
+            };
 
-        let debounceTimer;
+            let debounceTimer;
 
-        function normalizeQuery(raw) {
-            const lower = raw.toLowerCase().trim();
-            if (slangDictionary[lower]) return slangDictionary[lower];
-            for (const [key, val] of Object.entries(slangDictionary)) {
-                if (lower === key || lower.startsWith(key + ' ')) {
-                    return raw.replace(new RegExp(key, 'i'), val);
+            function showError(text) {
+                statusMsg.textContent = text;
+                statusMsg.style.display = 'block';
+            }
+
+            function normalizeQuery(raw) {
+                const lower = raw.toLowerCase().trim();
+                if (slangDictionary[lower]) return slangDictionary[lower];
+                for (const [key, val] of Object.entries(slangDictionary)) {
+                    if (lower === key || lower.startsWith(key + ' ')) {
+                        return raw.replace(new RegExp(key, 'i'), val);
+                    }
                 }
+                return raw;
             }
-            return raw;
-        }
 
-        input.addEventListener('input', () => {
-            clearTimeout(debounceTimer);
-            const query = input.value.trim();
-            if (query.length < 2) {
-                suggestionsBox.style.display = 'none';
-                return;
-            }
-            debounceTimer = setTimeout(() => fetchSuggestions(query), 300);
-        });
-
-        input.addEventListener('keydown', (e) => {
-            if (e.key === 'Enter') {
+            searchForm.addEventListener('submit', function(e) {
+                e.preventDefault();
                 suggestionsBox.style.display = 'none';
                 searchCar(input.value.trim());
-            }
-        });
+            });
 
-        searchBtn.addEventListener('click', () => {
-            suggestionsBox.style.display = 'none';
-            searchCar(input.value.trim());
-        });
+            document.querySelectorAll('.tag').forEach(function(tag) {
+                tag.addEventListener('click', function() {
+                    const q = tag.getAttribute('data-query');
+                    input.value = q;
+                    suggestionsBox.style.display = 'none';
+                    searchCar(q);
+                });
+            });
 
-        document.addEventListener('click', (e) => {
-            if (!e.target.closest('.search-wrapper')) suggestionsBox.style.display = 'none';
-        });
-
-        function quickSearch(name) {
-            input.value = name;
-            suggestionsBox.style.display = 'none';
-            searchCar(name);
-        }
-
-        async function fetchSuggestions(rawQuery) {
-            const query = normalizeQuery(rawQuery);
-            try {
-                const url = `${RU_API}?action=query&list=search&srsearch=${encodeURIComponent(query)}&srlimit=5&format=json&origin=*`;
-                const res = await fetch(url);
-                const data = await res.json();
-                const results = data.query?.search || [];
-
-                if (!results.length) {
+            input.addEventListener('input', function() {
+                clearTimeout(debounceTimer);
+                const query = input.value.trim();
+                if (query.length < 2) {
                     suggestionsBox.style.display = 'none';
                     return;
                 }
+                debounceTimer = setTimeout(function() { fetchSuggestions(query); }, 300);
+            });
 
-                suggestionsBox.innerHTML = '';
-                results.forEach(item => {
-                    const div = document.createElement('div');
-                    div.className = 'suggestion-item';
-                    const cleanSnippet = item.snippet.replace(/<[^>]*>?/gm, '');
-                    div.innerHTML = `<div class="suggestion-title">${item.title}</div><div class="suggestion-desc">${cleanSnippet}</div>`;
-                    div.onclick = () => {
-                        input.value = item.title;
-                        suggestionsBox.style.display = 'none';
-                        loadCarDetails(item.title);
-                    };
+            document.addEventListener('click', function(e) {
+                if (!e.target.closest('.search-wrapper')) {
+                    suggestionsBox.style.display = 'none';
+                }
+            });
+
+            async function fetchSuggestions(rawQuery) {
+                const query = normalizeQuery(rawQuery);
+                try {
+                    const url = RU_API + '?action=query&list=search&srsearch=' + encodeURIComponent(query) + '&srlimit=5&format=json&origin=*';
+                    const res = await fetch(url);
+                    const data = await res.json();
+
+
